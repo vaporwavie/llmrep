@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -18,36 +19,82 @@ const (
 
 var tabNames = [numTabs]string{"Daily", "Weekly", "Monthly", "Models"}
 
-// ANSI palette colors: the terminal theme supplies light/dark-appropriate
-// values, so this stays readable where background detection fails (tmux).
-var (
-	cAccent = lipgloss.Color("6")
-	cDim    = lipgloss.Color("8")
-	cWarn   = lipgloss.Color("3")
+// ANSI palette themes: the terminal supplies light/dark-appropriate values,
+// so these stay readable where background detection fails (tmux).
+type theme struct {
+	name              string
+	accent, dim, warn lipgloss.Color
+}
 
-	stTitle   = lipgloss.NewStyle().Bold(true).Foreground(cAccent).Reverse(true).Padding(0, 1)
-	stTabOn   = lipgloss.NewStyle().Bold(true).Foreground(cAccent)
-	stTabOff  = lipgloss.NewStyle().Foreground(cDim)
-	stThead   = lipgloss.NewStyle().Bold(true).Foreground(cDim)
-	stSel     = lipgloss.NewStyle().Bold(true).Foreground(cAccent).Reverse(true)
-	stDim     = lipgloss.NewStyle().Foreground(cDim)
-	stAccent  = lipgloss.NewStyle().Foreground(cAccent)
-	stWarn    = lipgloss.NewStyle().Foreground(cWarn)
-	stSection = lipgloss.NewStyle().Bold(true).Foreground(cAccent)
-	stHelp    = lipgloss.NewStyle().Foreground(cDim)
+var themes = []theme{
+	{"Cyan", "6", "8", "3"},
+	{"Magenta", "5", "8", "3"},
+	{"Green", "2", "8", "3"},
+	{"Blue", "4", "8", "1"},
+	{"Amber", "3", "8", "1"},
+}
+
+var (
+	cAccent = themes[0].accent
+	cDim    = themes[0].dim
+	cWarn   = themes[0].warn
+
+	stTitle   lipgloss.Style
+	stTabOn   lipgloss.Style
+	stTabOff  lipgloss.Style
+	stThead   lipgloss.Style
+	stSel     lipgloss.Style
+	stDim     lipgloss.Style
+	stAccent  lipgloss.Style
+	stWarn    lipgloss.Style
+	stSection lipgloss.Style
+	stHelp    lipgloss.Style
 )
 
+// applyTheme rebuilds the style globals from t. Called on startup and on every
+// selection change while the theme picker previews live.
+func applyTheme(t theme) {
+	cAccent, cDim, cWarn = t.accent, t.dim, t.warn
+	stTitle = lipgloss.NewStyle().Bold(true).Foreground(cAccent).Reverse(true).Padding(0, 1)
+	stTabOn = lipgloss.NewStyle().Bold(true).Foreground(cAccent)
+	stTabOff = lipgloss.NewStyle().Foreground(cDim)
+	stThead = lipgloss.NewStyle().Bold(true).Foreground(cDim)
+	stSel = lipgloss.NewStyle().Bold(true).Foreground(cAccent).Reverse(true)
+	stDim = lipgloss.NewStyle().Foreground(cDim)
+	stAccent = lipgloss.NewStyle().Foreground(cAccent)
+	stWarn = lipgloss.NewStyle().Foreground(cWarn)
+	stSection = lipgloss.NewStyle().Bold(true).Foreground(cAccent)
+	stHelp = lipgloss.NewStyle().Foreground(cDim)
+}
+
+func init() { applyTheme(themes[0]) }
+
+func themeIndex(name string) int {
+	for i, t := range themes {
+		if t.name == name {
+			return i
+		}
+	}
+	return 0
+}
+
 type model struct {
-	res      *Result
-	rep      *Report
-	tab      int
-	cur      [numTabs]int
-	showPane bool
-	w, h     int
+	res       *Result
+	rep       *Report
+	tab       int
+	cur       [numTabs]int
+	showPane  bool
+	w, h      int
+	theme     int  // committed theme index
+	themeMode bool // theme picker open, previewing live
+	themeSel  int  // highlighted theme while picking
+	themePrev int  // theme to restore on cancel
 }
 
 func newModel(res *Result, rep *Report) model {
-	return model{res: res, rep: rep, showPane: true}
+	ti := themeIndex(loadConfig().Theme)
+	applyTheme(themes[ti])
+	return model{res: res, rep: rep, showPane: true, theme: ti}
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -87,9 +134,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.clampCursor()
 	case tea.KeyMsg:
+		if m.themeMode {
+			switch msg.String() {
+			case "up", "k":
+				m.themeSel = clamp(m.themeSel-1, 0, len(themes)-1)
+			case "down", "j":
+				m.themeSel = clamp(m.themeSel+1, 0, len(themes)-1)
+			case "enter", "t", " ":
+				m.theme, m.themeMode = m.themeSel, false
+				saveConfig(config{Theme: themes[m.theme].name})
+			case "esc", "q":
+				m.themeSel, m.themeMode = m.themePrev, false
+			case "ctrl+c":
+				return m, tea.Quit
+			}
+			applyTheme(themes[m.themeSel])
+			return m, nil
+		}
 		switch msg.String() {
 		case "q", "ctrl+c", "esc":
 			return m, tea.Quit
+		case "t":
+			m.themeMode, m.themePrev, m.themeSel = true, m.theme, m.theme
 		case "1":
 			m.tab = tabDaily
 		case "2":
@@ -137,7 +203,11 @@ func (m model) View() string {
 	} else {
 		body = m.bucketsView(bodyH)
 	}
-	return m.headerView() + "\n" + m.tabsView() + "\n" + padLines(body, bodyH) + "\n" + m.footerView()
+	frame := m.headerView() + "\n" + m.tabsView() + "\n" + padLines(body, bodyH) + "\n" + m.footerView()
+	if m.themeMode {
+		return overlay(frame, m.themeModal(), m.w, m.h)
+	}
+	return frame
 }
 
 func (m model) headerView() string {
@@ -173,9 +243,9 @@ func (m model) tabsView() string {
 }
 
 func (m model) footerView() string {
-	left := " ↑↓ move · i breakdown · tab views · r rescan · q quit"
+	left := " ↑↓ move · i breakdown · t theme · tab views · r rescan · q quit"
 	if m.tab == tabModels {
-		left = " ↑↓ move · tab views · r rescan · q quit"
+		left = " ↑↓ move · t theme · tab views · r rescan · q quit"
 	}
 	right := fmt.Sprintf("%d/%d ", min(m.cur[m.tab]+1, m.rowCount()), m.rowCount())
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
@@ -183,6 +253,50 @@ func (m model) footerView() string {
 		gap = 1
 	}
 	return stHelp.Render(left) + strings.Repeat(" ", gap) + stDim.Render(right)
+}
+
+// themeModal is the floating picker box. The highlighted row is applied
+// globally before render, so the app behind it previews the theme live.
+func (m model) themeModal() string {
+	swatch := func(t theme) string {
+		sw := func(c lipgloss.Color) string { return lipgloss.NewStyle().Foreground(c).Render("███") }
+		return sw(t.accent) + " " + sw(t.warn) + " " + sw(t.dim)
+	}
+	var b strings.Builder
+	b.WriteString(stSection.Render("Theme"))
+	for i, t := range themes {
+		if i == m.themeSel {
+			b.WriteString("\n" + stSel.Render(" ▸ "+padR(t.name, 9)+" ") + "  " + swatch(t))
+		} else {
+			b.WriteString("\n   " + stDim.Render(padR(t.name, 9)+" ") + "  " + swatch(t))
+		}
+	}
+	b.WriteString("\n\n" + stHelp.Render("↑↓ preview · enter apply · esc cancel"))
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).BorderForeground(cAccent).
+		Padding(0, 2).Render(b.String())
+}
+
+// overlay composites fg centered over bg, cutting each covered background line
+// ANSI-aware so styling on the visible edges survives.
+func overlay(bg, fg string, w, h int) string {
+	bgLines := strings.Split(bg, "\n")
+	fgLines := strings.Split(fg, "\n")
+	boxW := lipgloss.Width(fg)
+	top := max(0, (h-len(fgLines))/2)
+	left := max(0, (w-boxW)/2)
+	for i, fl := range fgLines {
+		row := top + i
+		if row < 0 || row >= len(bgLines) {
+			continue
+		}
+		bl := bgLines[row]
+		if pad := left - ansi.StringWidth(bl); pad > 0 {
+			bl += strings.Repeat(" ", pad)
+		}
+		bgLines[row] = ansi.Truncate(bl, left, "") + fl + ansi.TruncateLeft(bl, left+boxW, "")
+	}
+	return strings.Join(bgLines, "\n")
 }
 
 const bucketCols = " %-13s %9s %9s %9s %9s %9s %6s %9s"
