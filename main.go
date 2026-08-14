@@ -1,9 +1,8 @@
-// llmrep — Claude Code usage & cost report, as a Bubble Tea TUI.
+// llmrep — local coding-agent usage & cost report, as a Bubble Tea TUI.
 //
-// Sweeps Claude Code session transcripts (~/.claude/projects/**/*.jsonl) for
-// assistant messages with token usage, prices them with an embedded Claude
-// pricing table, and aggregates daily/weekly/monthly with per-model
-// breakdowns. Native engine — no ccusage / Node dependency. Read-only.
+// Sweeps Claude Code and Codex session transcripts for token usage, prices
+// known models with embedded API rates, and aggregates daily/weekly/monthly
+// with per-model breakdowns. Native engine, read-only.
 package main
 
 import (
@@ -22,14 +21,20 @@ func main() {
 	period := flag.String("period", "daily", "plain/json period: daily, weekly, monthly")
 	plain := flag.Bool("plain", false, "force the plain-text report (automatic when output is piped)")
 	jsonOut := flag.Bool("json", false, "emit the full report as JSON")
+	source := flag.String("source", sourceAll, "usage source: all, claude, codex")
 	flag.Parse()
+
+	if *source != sourceAll && *source != sourceClaude && *source != sourceCodex {
+		fmt.Fprintln(os.Stderr, "llmrep: --source must be all, claude, or codex")
+		os.Exit(2)
+	}
 
 	var cutoff time.Time
 	if *days > 0 {
 		cutoff = time.Now().AddDate(0, 0, -*days)
 	}
 
-	res, err := Scan(cutoff)
+	res, err := ScanSource(cutoff, *source)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "llmrep:", err)
 		os.Exit(1)

@@ -183,7 +183,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "i", "enter":
 			m.showPane = !m.showPane
 		case "r":
-			if res, err := Scan(m.res.Cutoff); err == nil {
+			if res, err := ScanSource(m.res.Cutoff, m.res.SourceFilter); err == nil {
 				m.res, m.rep = res, ComputeReport(res)
 			}
 		}
@@ -215,6 +215,9 @@ func (m model) headerView() string {
 	scope := "all time"
 	if !m.res.Cutoff.IsZero() {
 		scope = "since " + m.res.Cutoff.Format("2006-01-02")
+	}
+	if m.res.SourceFilter != sourceAll {
+		scope += " · " + m.res.SourceFilter
 	}
 	left := title + stDim.Render("  "+scope)
 	summary := stDim.Render(fmt.Sprintf("%s tok · %d calls · ", humanTokens(m.rep.Total.Tokens.Total()), m.rep.Total.Calls)) +
@@ -333,7 +336,7 @@ func (m model) bucketsView(h int) string {
 		t := bk.Tokens
 		row := fmt.Sprintf(bucketCols, bk.Key,
 			humanTokens(t.Input), humanTokens(t.Output),
-			humanTokens(t.Cache5m+t.Cache1h), humanTokens(t.CacheRead),
+			humanTokens(t.CacheWrites()), humanTokens(t.CacheRead),
 			humanTokens(t.Total()), fmt.Sprintf("%d", bk.Calls), money(bk.CostUSD))
 		b.WriteString("\n")
 		if i == cur {
@@ -369,14 +372,14 @@ func (m model) sidePane(bk Bucket, w, h int) string {
 		if bk.CostUSD > 0 {
 			frac = a.CostUSD / bk.CostUSD
 		}
-		name := shortModel(a.Model)
+		name := sourceModel(a)
 		info := fmt.Sprintf("%d calls · %s tok · %s", a.Calls, humanTokens(a.Tokens.Total()), money(a.CostUSD))
 		gap := max(1, w-lipgloss.Width(name)-len(info))
 		b.WriteString("\n\n" + stAccent.Render(name) + strings.Repeat(" ", gap) + info)
 		b.WriteString("\n" + stAccent.Render(bar(frac, w-7)) + stDim.Render(fmt.Sprintf(" %5.1f%%", frac*100)))
 		b.WriteString("\n" + stDim.Render(trunc(fmt.Sprintf("in %s · out %s · cache-w %s · cache-r %s",
 			humanTokens(a.Tokens.Input), humanTokens(a.Tokens.Output),
-			humanTokens(a.Tokens.Cache5m+a.Tokens.Cache1h), humanTokens(a.Tokens.CacheRead)), w)))
+			humanTokens(a.Tokens.CacheWrites()), humanTokens(a.Tokens.CacheRead)), w)))
 	}
 	if rows < len(bk.Models) {
 		b.WriteString("\n\n" + stDim.Render(fmt.Sprintf("… +%d more", len(bk.Models)-rows)))
@@ -404,7 +407,7 @@ func (m model) breakdownPane(bk Bucket, h int) string {
 			frac = a.CostUSD / maxCost
 		}
 		b.WriteString(fmt.Sprintf("\n   %s %6d calls %9s tok  %s  %s",
-			stAccent.Render(padR(shortModel(a.Model), 18)), a.Calls,
+			stAccent.Render(padR(sourceModel(a), 18)), a.Calls,
 			humanTokens(a.Tokens.Total()), stAccent.Render(bar(frac, 16)), money(a.CostUSD)))
 	}
 	return b.String()
@@ -416,8 +419,8 @@ func (m model) modelsView(h int) string {
 		return "\n" + stDim.Render("  (no usage entries in window)")
 	}
 	var b strings.Builder
-	b.WriteString(stThead.Render(fmt.Sprintf(" %-20s %6s %9s %9s %9s %9s %9s  %s",
-		"model", "calls", "input", "output", "cache-w", "cache-r", "cost", "share")))
+	b.WriteString(stThead.Render(fmt.Sprintf(" %-7s %-20s %6s %9s %9s %9s %9s %9s  %s",
+		"source", "model", "calls", "input", "output", "cache-w", "cache-r", "cost", "share")))
 
 	maxCost := 0.0
 	for _, a := range models {
@@ -425,7 +428,7 @@ func (m model) modelsView(h int) string {
 			maxCost = a.CostUSD
 		}
 	}
-	barW := clamp(m.w-82, 16, 48)
+	barW := clamp(m.w-90, 16, 48)
 	vis := max(1, h-1)
 	cur := m.cur[m.tab]
 	off := 0
@@ -438,9 +441,9 @@ func (m model) modelsView(h int) string {
 		if maxCost > 0 {
 			frac = a.CostUSD / maxCost
 		}
-		row := fmt.Sprintf(" %-20s %6d %9s %9s %9s %9s %9s  ",
-			shortModel(a.Model), a.Calls, humanTokens(a.Tokens.Input), humanTokens(a.Tokens.Output),
-			humanTokens(a.Tokens.Cache5m+a.Tokens.Cache1h), humanTokens(a.Tokens.CacheRead), money(a.CostUSD))
+		row := fmt.Sprintf(" %-7s %-20s %6d %9s %9s %9s %9s %9s  ",
+			a.Source, shortModel(a.Model), a.Calls, humanTokens(a.Tokens.Input), humanTokens(a.Tokens.Output),
+			humanTokens(a.Tokens.CacheWrites()), humanTokens(a.Tokens.CacheRead), money(a.CostUSD))
 		b.WriteString("\n")
 		if i == cur {
 			b.WriteString(stSel.Render(row + bar(frac, barW)))

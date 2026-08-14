@@ -7,6 +7,7 @@ import (
 
 // Agg is a token/cost aggregate for one model (or one grand total).
 type Agg struct {
+	Source  string  `json:"source,omitempty"`
 	Model   string  `json:"model,omitempty"`
 	Calls   int     `json:"calls"`
 	Tokens  Tokens  `json:"tokens"`
@@ -30,7 +31,8 @@ type Report struct {
 	Daily    []Bucket `json:"daily"`  // newest first
 	Weekly   []Bucket `json:"weekly"` // keyed by the week's Monday
 	Monthly  []Bucket `json:"monthly"`
-	Models   []Agg    `json:"models"` // all-time per model, cost desc
+	Models   []Agg    `json:"models"`  // all-time per source/model, cost desc
+	Sources  []Agg    `json:"sources"` // all-time per transcript source
 	Total    Agg      `json:"total"`
 	Unpriced int      `json:"unpriced"` // calls with unknown model pricing
 }
@@ -41,18 +43,26 @@ func ComputeReport(res *Result) *Report {
 	weekly := map[string]*bucketAcc{}
 	monthly := map[string]*bucketAcc{}
 	models := map[string]*Agg{}
+	sources := map[string]*Agg{}
 
 	for _, e := range res.Entries {
 		accFor(daily, e.TS.Format("2006-01-02")).add(e)
 		accFor(weekly, mondayOf(e.TS).Format("2006-01-02")+" wk").add(e)
 		accFor(monthly, e.TS.Format("2006-01")).add(e)
 
-		ma := models[e.Model]
+		modelKey := e.Source + "\x00" + e.Model
+		ma := models[modelKey]
 		if ma == nil {
-			ma = &Agg{Model: e.Model}
-			models[e.Model] = ma
+			ma = &Agg{Source: e.Source, Model: e.Model}
+			models[modelKey] = ma
 		}
 		ma.add(e)
+		sa := sources[e.Source]
+		if sa == nil {
+			sa = &Agg{Source: e.Source}
+			sources[e.Source] = sa
+		}
+		sa.add(e)
 		rep.Total.add(e)
 		if !e.Priced {
 			rep.Unpriced++
@@ -66,6 +76,10 @@ func ComputeReport(res *Result) *Report {
 		rep.Models = append(rep.Models, *a)
 	}
 	sort.Slice(rep.Models, func(i, j int) bool { return rep.Models[i].CostUSD > rep.Models[j].CostUSD })
+	for _, a := range sources {
+		rep.Sources = append(rep.Sources, *a)
+	}
+	sort.Slice(rep.Sources, func(i, j int) bool { return rep.Sources[i].Source < rep.Sources[j].Source })
 	return rep
 }
 
@@ -85,10 +99,11 @@ func accFor(m map[string]*bucketAcc, key string) *bucketAcc {
 
 func (b *bucketAcc) add(e Entry) {
 	b.total.add(e)
-	ma := b.models[e.Model]
+	key := e.Source + "\x00" + e.Model
+	ma := b.models[key]
 	if ma == nil {
-		ma = &Agg{Model: e.Model}
-		b.models[e.Model] = ma
+		ma = &Agg{Source: e.Source, Model: e.Model}
+		b.models[key] = ma
 	}
 	ma.add(e)
 }

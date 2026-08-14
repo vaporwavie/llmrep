@@ -57,6 +57,13 @@ func shortModel(m string) string {
 	return m
 }
 
+func sourceModel(a Agg) string {
+	if a.Source == "" {
+		return shortModel(a.Model)
+	}
+	return a.Source + "/" + shortModel(a.Model)
+}
+
 func clamp(v, lo, hi int) int {
 	if hi < lo {
 		return lo
