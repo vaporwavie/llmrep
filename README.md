@@ -1,6 +1,6 @@
 # llmrep
 
-A terminal dashboard for Claude Code and Codex token usage and API-equivalent cost. It reads the local session transcripts written by both agents, prices calls to known models with embedded pricing tables, and aggregates totals daily, weekly, and monthly with per-source and per-model breakdowns. It is a single native Go binary with no Node or npx dependency. Read-only: nothing is written or sent anywhere.
+A terminal dashboard for Claude Code, Codex, and Antigravity CLI token usage and API-equivalent cost. It reads the local session transcripts and logs written by these agents, prices calls to known models with embedded pricing tables, and aggregates totals daily, weekly, and monthly with per-source and per-model breakdowns. It is a single native Go binary with no Node or npx dependency. Read-only: nothing is written or sent anywhere.
 
 By default it opens a [Bubble Tea](https://github.com/charmbracelet/bubbletea) TUI. When output is piped it falls back to a plain-text report, and `--json` emits the full report for scripting.
 
@@ -10,8 +10,9 @@ By default it opens a [Bubble Tea](https://github.com/charmbracelet/bubbletea) T
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects/**/*.jsonl` | `CLAUDE_CONFIG_DIR` |
 | Codex | `~/.codex/sessions/**/*.jsonl` and `~/.codex/archived_sessions/*.jsonl` | `CODEX_HOME` |
+| Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/log/*.log` | none |
 
-Both sources are included by default. Use `--source claude` or `--source codex` to report one only.
+All sources are included by default. Use `--source claude`, `--source codex`, or `--source agy` to report one only.
 
 ## How it counts
 
@@ -30,20 +31,30 @@ Both sources are included by default. Use `--source claude` or `--source codex` 
 - OpenAI `input_tokens` includes cached reads and cache writes, so llmrep splits both details out of regular input and reports them in the corresponding cache categories.
 - `reasoning_output_tokens` is already included in output and is not added twice.
 
-Weeks are keyed by Monday in local time for both sources.
+### Antigravity CLI
+
+- Only `model_usage` records in the CLI debug logs count. Antigravity writes them for Gemini calls; its conversation databases do not carry per-call usage.
+- Records are deduped globally on `message_id`, since the same call is logged more than once.
+- `output_tokens` already includes thinking tokens, so they are not added again.
+- Antigravity reports no cost. Calls are counted with cost $0 and flagged as unpriced.
+- Internal model enums are mapped to display IDs such as `gemini-4-neon-medium`. Unknown enums are shown as-is.
+- Logs are only present for sessions Antigravity still has on disk, so older usage may be missing.
+
+Weeks are keyed by Monday in local time for all sources.
 
 ## Usage
 
 ```console
-llmrep                               # TUI, Claude + Codex
+llmrep                               # TUI, Claude + Codex + Antigravity
 llmrep --days 14                     # look back 14 days
 llmrep --source codex                # Codex only
+llmrep --source agy                  # Antigravity CLI only
 llmrep --source claude --plain       # Claude only, plain text
 llmrep --plain --period weekly
 llmrep --json                        # full report as JSON
 ```
 
-`--source` accepts `all` (the default), `claude`, or `codex`.
+`--source` accepts `all` (the default), `claude`, `codex`, or `agy`.
 
 ## TUI keys
 

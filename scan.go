@@ -11,6 +11,7 @@ const (
 	sourceAll    = "all"
 	sourceClaude = "claude"
 	sourceCodex  = "codex"
+	sourceAgy    = "agy"
 )
 
 // Entry is one priced API call from an agent transcript.
@@ -69,7 +70,7 @@ func Scan(cutoff time.Time) (*Result, error) {
 	return ScanSource(cutoff, sourceAll)
 }
 
-// ScanSource reads one source (claude or codex), or both when source is all.
+// ScanSource reads one source (claude, codex, or agy), or all of them.
 func ScanSource(cutoff time.Time, source string) (*Result, error) {
 	res := &Result{
 		Cutoff:       cutoff,
@@ -103,6 +104,16 @@ func ScanSource(cutoff time.Time, source string) (*Result, error) {
 		}
 		res.Roots[sourceCodex] = root
 		entries, err := scanCodexRollouts(cutoff, root)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		res.Entries = append(res.Entries, entries...)
+	}
+
+	if source == sourceAll || source == sourceAgy {
+		root := filepath.Join(home, ".gemini", "antigravity-cli")
+		res.Roots[sourceAgy] = root
+		entries, err := scanAgyLogs(cutoff, root)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}

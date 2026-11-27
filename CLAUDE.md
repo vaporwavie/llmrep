@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What it is
 
-A read-only Bubble Tea TUI (with plain-text and JSON fallbacks) that reports Claude Code and Codex token usage and API-equivalent cost from local session transcripts. Claude defaults to `~/.claude/projects/**/*.jsonl` (`$CLAUDE_CONFIG_DIR/projects`); Codex defaults to `$CODEX_HOME` or `~/.codex`, including active and archived rollouts. Native engine — deliberately no dependency on ccusage/npx. Single `main` package, modeled on the sibling `degrep` project.
+A read-only Bubble Tea TUI (with plain-text and JSON fallbacks) that reports Claude Code, Codex, and Antigravity CLI (`agy`) token usage and API-equivalent cost from local session transcripts and logs. Claude defaults to `~/.claude/projects/**/*.jsonl` (`$CLAUDE_CONFIG_DIR/projects`); Codex defaults to `$CODEX_HOME` or `~/.codex`, including active and archived rollouts; agy reads `model_usage` records from `~/.gemini/antigravity-cli/log/*.log`. Native engine — deliberately no dependency on ccusage/npx. Single `main` package, modeled on the sibling `degrep` project.
 
 ## Architecture
 

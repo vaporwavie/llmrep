@@ -1,6 +1,6 @@
 // llmrep — local coding-agent usage & cost report, as a Bubble Tea TUI.
 //
-// Sweeps Claude Code and Codex session transcripts for token usage, prices
+// Sweeps Claude Code, Codex, and Antigravity CLI logs for token usage, prices
 // known models with embedded API rates, and aggregates daily/weekly/monthly
 // with per-model breakdowns. Native engine, read-only.
 package main
@@ -21,11 +21,11 @@ func main() {
 	period := flag.String("period", "daily", "plain/json period: daily, weekly, monthly")
 	plain := flag.Bool("plain", false, "force the plain-text report (automatic when output is piped)")
 	jsonOut := flag.Bool("json", false, "emit the full report as JSON")
-	source := flag.String("source", sourceAll, "usage source: all, claude, codex")
+	source := flag.String("source", sourceAll, "usage source: all, claude, codex, agy")
 	flag.Parse()
 
-	if *source != sourceAll && *source != sourceClaude && *source != sourceCodex {
-		fmt.Fprintln(os.Stderr, "llmrep: --source must be all, claude, or codex")
+	if *source != sourceAll && *source != sourceClaude && *source != sourceCodex && *source != sourceAgy {
+		fmt.Fprintln(os.Stderr, "llmrep: --source must be all, claude, codex, or agy")
 		os.Exit(2)
 	}
 
